@@ -8,6 +8,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from amor import AMORHarness
+from amor.adapters import OpenAIChatCompleter, QwenRerankerAdapter, SentenceTransformerEmbedder
 from baseline import BM25Baseline, DenseRetrievalBaseline, HippoRAG2Baseline, LightMemBaseline, Mem0Baseline
 from baseline.base import MemoryBaseline
 from dataset_loader import TaskName, load_hipporag2_dataset, load_locomo, load_memory_agent_bench
@@ -26,14 +28,16 @@ from utils.prompts import DOCUMENT_FACT_EXTRACTION_INSTRUCTIONS, DOCUMENT_FACT_E
 
 
 BENCHMARKS = [task.value for task in TaskName] + ["LoCoMo", "2WikiMultiHopQA"]
-BASELINES = ["bm25", "dense", "lightmem", "hipporag2", "mem0"]
+BASELINES = ["amor", "amor-norr", "bm25", "dense", "lightmem", "hipporag2", "mem0"]
 EVALUATION_BACKBONES = [
     "Qwen/Qwen3.5-9B",
     "Qwen/Qwen3.5-4B",
     "Qwen/Qwen3.5-2B",
     "meta-llama/Llama-3.1-8B-Instruct",
+    "google/gemma-3-4b-it",
 ]
 EMBEDDING_MODEL = "Qwen/Qwen3-Embedding-0.6B"
+RERANKER_MODEL = "Qwen/Qwen3-Reranker-4B"
 
 
 @dataclass(frozen=True)
@@ -52,6 +56,7 @@ class ExperimentConfig:
     hipporag_triple_max_tokens: int
     seed: int
     temperature: float = 0.0
+    reranker_model: str = RERANKER_MODEL
 
     def __post_init__(self) -> None:
         budgets = (
@@ -146,6 +151,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--generator-model", default="Qwen/Qwen3-30B-A3B-Instruct-2507")
     parser.add_argument("--generator-base-url")
     parser.add_argument("--generator-api-key-env", default="VLLM_API_KEY")
+    parser.add_argument("--reranker-model", default=RERANKER_MODEL, help="Pointwise Pull reranker for --baseline amor.")
     parser.add_argument("--evaluation-backbone", choices=EVALUATION_BACKBONES)
     parser.add_argument("--evaluation-dtype", choices=["auto", "float16", "bfloat16", "float32"], default="bfloat16")
     parser.add_argument("--evaluation-device-map", default="auto")
@@ -176,7 +182,7 @@ def main() -> None:
         return
     if args.phase == "retrieve-existing":
         if args.baseline in {"bm25", "dense"}:
-            raise SystemExit("retrieve-existing applies only to generated-memory baselines: lightmem, hipporag2, and mem0")
+            raise SystemExit("retrieve-existing applies only to generated-memory baselines: amor, amor-norr, lightmem, hipporag2, and mem0")
         if not args.memory_input_dir:
             raise SystemExit("--memory-input-dir is required for retrieve-existing")
         memory_input_dir = Path(args.memory_input_dir)
@@ -258,6 +264,7 @@ def _config_from_args(args: argparse.Namespace) -> ExperimentConfig:
         hipporag_triple_max_tokens=args.hipporag_triple_max_tokens,
         seed=args.seed,
         temperature=args.temperature,
+        reranker_model=args.reranker_model,
     )
 
 
@@ -284,6 +291,26 @@ def _load_groups(args: argparse.Namespace):
 
 
 def _create_baseline(kind: str, config: ExperimentConfig, official_config: dict[str, Any], group: MemoryGroup, output_dir: str) -> MemoryBaseline:
+    if kind in {"amor", "amor-norr"}:
+        use_reranker = kind == "amor"
+        embedder = SentenceTransformerEmbedder(config.embedding_model)
+        completer = (
+            OpenAIChatCompleter(
+                config.generator.model,
+                base_url=config.generator.base_url,
+                api_key=config.generator.api_key(),
+            )
+            if config.generator.base_url
+            else None
+        )
+        reranker = QwenRerankerAdapter(config.reranker_model) if use_reranker else None
+        return AMORHarness(
+            embedder=embedder,
+            completer=completer,
+            reranker=reranker,
+            use_reranker=use_reranker,
+            save_dir=Path(output_dir) / "amor_indices" / group.group_id,
+        )
     if kind == "bm25":
         return BM25Baseline()
     if kind == "dense":
@@ -328,6 +355,16 @@ def _create_existing_baseline(
 ) -> MemoryBaseline:
     """Open one generated memory store without running its build operation."""
 
+    if kind in {"amor", "amor-norr"}:
+        storage_root = Path(memory_input_dir) / "amor_indices" / group.group_id
+        if not storage_root.is_dir():
+            raise FileNotFoundError(f"compiled AMOR memory directory is missing: {storage_root}")
+        use_reranker = kind == "amor"
+        embedder = SentenceTransformerEmbedder(config.embedding_model)
+        reranker = QwenRerankerAdapter(config.reranker_model) if use_reranker else None
+        return AMORHarness.from_artifact_dir(
+            storage_root, embedder=embedder, reranker=reranker, use_reranker=use_reranker
+        )
     storage_names = {
         "lightmem": "lightmem_indices",
         "hipporag2": "hipporag_indices",

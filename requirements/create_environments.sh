@@ -5,7 +5,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
-ENV_ROOT="${ENV_ROOT:-/oscar/scratch/zliu328/agent-memory-envs}"
+ENV_ROOT="${ENV_ROOT:-${PROJECT_DIR}/.envs}"
 PYTHON_VERSION="${PYTHON_VERSION:-3.11}"
 
 "${SCRIPT_DIR}/apply_baseline_patches.sh"
