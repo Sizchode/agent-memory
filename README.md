@@ -69,7 +69,6 @@ agent-memory/
 ├── dataset_loader/             # Loaders for MemoryAgentBench, LoCoMo, and 2WikiMultiHopQA
 ├── experiments/                # Controlled retrieval/evaluation runner and baseline configs
 ├── utils/                      # Evaluation metrics, model wrappers, and extraction prompts
-├── tests/                      # Fast deterministic CPU pytest suite (no GPU or network required)
 ├── main.py                     # Unified benchmark runner (`--baseline amor|amor-norr|bm25|dense|...`)
 └── pyproject.toml              # Package metadata & optional dependency groups
 ```
@@ -78,16 +77,16 @@ agent-memory/
 
 ## Installation
 
-Core package (lightweight `numpy` + `scipy` only — sufficient for testing, graph analysis, and custom injected adapters):
+Core package (lightweight `numpy` + `scipy` only — sufficient for graph analysis and custom injected adapters):
 
 ```bash
-pip install -e ".[dev]"
+pip install -e .
 ```
 
 With full local ML inference backends (`torch`, `transformers`, `sentence-transformers`, `openai`, `nltk`, `scikit-learn`):
 
 ```bash
-pip install -e ".[ml,dev]"
+pip install -e ".[ml]"
 ```
 
 For multi-baseline cluster environment setup (`lightmem`, `hipporag2`, `mem0`), see [`requirements/create_environments.sh`](requirements/create_environments.sh).
@@ -173,14 +172,4 @@ python main.py \
   --generator-base-url http://localhost:8000/v1 \
   --evaluation-backbone Qwen/Qwen3.5-4B \
   --output-dir ./output/fc_sh_amor_norr
-```
-
----
-
-## Testing
-
-All core algorithmic components — relation schema guards, alias precision guards, conflict-verified retention, chronological streaming updates, sparse EFR Personalized PageRank, slot-verified supersession redirect, pull-saturation calibration, non-displacing context compilation, save/reload round-trips, iterative agent loops, perturbation diagnostics, and CLI parsing — are covered by a fast deterministic CPU test suite:
-
-```bash
-pytest -v
 ```

@@ -22,16 +22,9 @@ ml = [
     "nltk>=3.8",
     "openai>=1.0",
 ]
-dev = [
-    "pytest>=8.0",
-]
 
 [project.scripts]
 amor = "amor.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["amor*", "baseline*", "dataset_loader*", "experiments*", "utils*"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "-q"
